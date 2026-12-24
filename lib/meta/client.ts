@@ -283,6 +283,23 @@ export async function getUserFollowStatus(
   }
 }
 
+/** YKM fork: name and username of a person who wrote to the account, or null. */
+export async function getMessagingProfile(accessToken: string, userId: string) {
+  const url = new URL(`${instagramGraphBase()}/${userId}`);
+  url.searchParams.set("fields", "name,username,profile_pic");
+  try {
+    const response = await fetch(url.toString(), {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!response.ok) return null;
+    const d = (await response.json()) as { name?: string; username?: string; profile_pic?: string };
+    return { name: d.name ?? null, username: d.username ?? null, picture: d.profile_pic ?? null };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * A tappable web_url button in a DM button template. Instagram's button
  * template supports up to 3 buttons; titles are capped at 20 chars by Meta.

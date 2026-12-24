@@ -3,9 +3,14 @@
 //   1. inboxStats / logInboxStats — counts only (no names, no message text), so
 //      we can see whether real DMs and comments reach this app.
 //   2. forwardToPanel — copies DM and comment webhooks to the YKM panel.
-//      OFF until YKM_BRIDGE_URL and YKM_BRIDGE_SECRET are both set.
+//      OFF until YKM_BRIDGE_URL is set.
 //   3. app/api/ykm/reply — lets the panel answer through this app's connection.
 //      OFF until YKM_BRIDGE_SEND=1.
+//   4. app/api/ykm/lookup — read-only questions from the panel: a person's
+//      profile, "did a campaign answer this comment?", and recent events (so a
+//      missed copy can be caught up).
+// Both sides sign with YKM_BRIDGE_SECRET, or with the already shared
+// YKM_KPI_SECRET when that is not set.
 //
 // Several companies share this install; everything here is locked to one account.
 import { createHmac, timingSafeEqual } from "node:crypto";
@@ -157,6 +162,8 @@ export function bridgePayload(payload: BridgePayload, igId: string): BridgePaylo
   return entry.length ? { object: "instagram", entry } : null;
 }
 
+export const bridgeSecret = () => process.env.YKM_BRIDGE_SECRET || process.env.YKM_KPI_SECRET;
+
 export function bridgeSignature(body: string, secret: string) {
   return `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`;
 }
@@ -171,7 +178,7 @@ export function validBridgeSignature(body: string, given: string | null, secret:
 /** Never throws: a panel outage must not stop the existing campaigns. */
 export async function forwardToPanel(payload: BridgePayload) {
   const url = process.env.YKM_BRIDGE_URL;
-  const secret = process.env.YKM_BRIDGE_SECRET;
+  const secret = bridgeSecret();
   if (!url || !secret || secret.length < 24) return;
   try {
     const account = await prisma.instagramAccount.findFirst({
@@ -209,4 +216,38 @@ export async function forwardToPanel(payload: BridgePayload) {
       })
       .catch(() => {});
   }
+}
+
+/** A campaign already sent (or may have sent) its DM for this comment. */
+export async function commentAnswered(commentId: string) {
+  const log = await prisma.dmLog.findFirst({
+    where: {
+      commentId,
+      OR: [{ status: "SENT" }, { dmDeliveryUnconfirmed: true }, { publicReplySentAt: { not: null } }],
+    },
+    select: { id: true },
+  });
+  return Boolean(log);
+}
+
+/** Stored DM and comment webhooks of the YKM account, oldest first. */
+export async function recentEvents(sinceMs: number, afterId?: string) {
+  const account = await prisma.instagramAccount.findFirst({
+    where: { username: { equals: YKM_ACCOUNT, mode: "insensitive" } },
+    select: { instagramId: true },
+  });
+  if (!account) return { events: [], next: null };
+  const rows = await prisma.webhookEvent.findMany({
+    where: { createdAt: { gte: new Date(sinceMs) } },
+    select: { id: true, payload: true },
+    orderBy: { id: "asc" },
+    take: 200,
+    ...(afterId ? { cursor: { id: afterId }, skip: 1 } : {}),
+  });
+  return {
+    events: rows
+      .map((r) => bridgePayload(r.payload as BridgePayload, account.instagramId))
+      .filter((p): p is BridgePayload => p !== null),
+    next: rows.length === 200 ? rows[rows.length - 1].id : null,
+  };
 }

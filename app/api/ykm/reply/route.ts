@@ -12,7 +12,7 @@ import {
   sendDirectMessage,
   sendPrivateReply,
 } from "@/lib/instagram/provider";
-import { validBridgeSignature, YKM_ACCOUNT } from "@/lib/ykm/inbox-bridge";
+import { bridgeSecret, commentAnswered, validBridgeSignature, YKM_ACCOUNT } from "@/lib/ykm/inbox-bridge";
 
 const MAX_AGE_MS = 5 * 60 * 1000;
 const text = z.string().trim().min(1).max(1000);
@@ -28,7 +28,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: false, error: "Disabled" }, { status: 404 });
   }
   const raw = await request.text();
-  if (!validBridgeSignature(raw, request.headers.get("x-ykm-signature"), process.env.YKM_BRIDGE_SECRET)) {
+  if (!validBridgeSignature(raw, request.headers.get("x-ykm-signature"), bridgeSecret())) {
     return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
   }
   let json: unknown;
@@ -43,6 +43,10 @@ export async function POST(request: NextRequest) {
   if (!account) return NextResponse.json({ success: false, error: "Account not connected" }, { status: 409 });
 
   const b = parsed.data;
+  // A campaign and the assistant must not both message the same commenter.
+  if (b.kind === "comment_dm" && (await commentAnswered(b.commentId))) {
+    return NextResponse.json({ success: false, error: "Already answered by a campaign" }, { status: 409 });
+  }
   try {
     const context = await createInstagramContext(account);
     const instagramAccountId = account.instagramId;

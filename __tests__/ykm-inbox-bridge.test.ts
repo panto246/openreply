@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => ({
   instagramAccount: { findFirst: vi.fn() },
+  dmLog: { findFirst: vi.fn().mockResolvedValue(null) },
+  webhookEvent: { findMany: vi.fn() },
   operationalEvent: { create: vi.fn().mockResolvedValue({}) },
 }));
 const send = vi.hoisted(() => ({
@@ -14,6 +16,7 @@ const send = vi.hoisted(() => ({
 vi.mock("@/lib/db/client", () => ({ prisma: db }));
 vi.mock("@/lib/instagram/provider", () => send);
 
+import { POST as LOOKUP } from "../app/api/ykm/lookup/route";
 import { POST } from "../app/api/ykm/reply/route";
 import { bridgePayload, bridgeSignature, countEvents, forwardToPanel } from "../lib/ykm/inbox-bridge";
 
@@ -96,5 +99,34 @@ describe("ykm inbox bridge", () => {
     expect((await call({ kind: "comment", commentId: "5", text: "a", sentAt: Date.now() })).status).toBe(200);
     expect(send.sendDirectMessage).toHaveBeenCalledOnce();
     expect(send.sendCommentReply).toHaveBeenCalledOnce();
+  });
+
+  it("does not message a commenter a campaign already answered", async () => {
+    vi.stubEnv("YKM_BRIDGE_SECRET", SECRET);
+    vi.stubEnv("YKM_BRIDGE_SEND", "1");
+    db.instagramAccount.findFirst.mockResolvedValue({ instagramId: IG });
+    db.dmLog.findFirst.mockResolvedValueOnce({ id: "x" });
+    expect((await call({ kind: "comment_dm", commentId: "5", text: "a", sentAt: Date.now() })).status).toBe(409);
+    expect(send.sendPrivateReply).not.toHaveBeenCalled();
+  });
+
+  it("lookup is signed, works with the shared KPI secret and sends nothing", async () => {
+    vi.stubEnv("YKM_KPI_SECRET", SECRET);
+    db.instagramAccount.findFirst.mockResolvedValue({ instagramId: IG });
+    db.webhookEvent.findMany.mockResolvedValue([
+      { id: "1", payload: dm("1", { text: "x" }) },
+      { id: "2", payload: dm("2", { text: "başka şirket" }, "999") },
+    ]);
+    const ask = (body: object, secret = SECRET) => {
+      const raw = JSON.stringify(body);
+      return LOOKUP(new Request("https://x.test", {
+        method: "POST", body: raw, headers: { "x-ykm-signature": bridgeSignature(raw, secret) },
+      }) as never);
+    };
+    const q = { kind: "events", sinceMs: Date.now() - 1000, sentAt: Date.now() };
+    expect((await ask(q, "y".repeat(32))).status).toBe(401);
+    expect((await (await ask(q)).json()).events).toHaveLength(1);
+    expect(await (await ask({ kind: "comment", commentId: "5", sentAt: Date.now() })).json()).toMatchObject({ answered: false });
+    expect(send.sendDirectMessage).not.toHaveBeenCalled();
   });
 });
