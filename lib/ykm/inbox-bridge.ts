@@ -5,7 +5,7 @@
 //   2. forwardToPanel — copies DM and comment webhooks to the YKM panel.
 //      OFF until YKM_BRIDGE_URL is set.
 //   3. app/api/ykm/reply — lets the panel answer through this app's connection.
-//      OFF until YKM_BRIDGE_SEND=1.
+//      OFF until YKM_BRIDGE_SEND is set (team = people only, 1 = the bot too).
 //   4. app/api/ykm/lookup — read-only questions from the panel: a person's
 //      profile, "did a campaign answer this comment?", and recent events (so a
 //      missed copy can be caught up).

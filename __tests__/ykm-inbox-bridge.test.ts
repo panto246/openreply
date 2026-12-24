@@ -101,6 +101,18 @@ describe("ykm inbox bridge", () => {
     expect(send.sendCommentReply).toHaveBeenCalledOnce();
   });
 
+  it("team mode sends only what a person wrote in the panel", async () => {
+    vi.stubEnv("YKM_BRIDGE_SECRET", SECRET);
+    vi.stubEnv("YKM_BRIDGE_SEND", "team");
+    db.instagramAccount.findFirst.mockResolvedValue({ instagramId: IG });
+    expect((await call({ kind: "dm", userId: "1", text: "bot", sentAt: Date.now() })).status).toBe(404);
+    expect((await call({ kind: "comment", commentId: "5", text: "bot", sentAt: Date.now() })).status).toBe(404);
+    expect((await call({ kind: "comment_dm", commentId: "5", text: "bot", sentAt: Date.now() })).status).toBe(404);
+    expect(send.sendDirectMessage).not.toHaveBeenCalled();
+    expect((await call({ kind: "dm", userId: "1", text: "ekip", by: "team", sentAt: Date.now() })).status).toBe(200);
+    expect(send.sendDirectMessage).toHaveBeenCalledOnce();
+  });
+
   it("does not message a commenter a campaign already answered", async () => {
     vi.stubEnv("YKM_BRIDGE_SECRET", SECRET);
     vi.stubEnv("YKM_BRIDGE_SEND", "1");
