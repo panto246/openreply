@@ -127,6 +127,9 @@ describe("ykm inbox bridge", () => {
     expect((await ask(q, "y".repeat(32))).status).toBe(401);
     expect((await (await ask(q)).json()).events).toHaveLength(1);
     expect(await (await ask({ kind: "comment", commentId: "5", sentAt: Date.now() })).json()).toMatchObject({ answered: false });
+    db.dmLog.findFirst.mockResolvedValueOnce({ id: "x" });
+    expect(await (await ask({ kind: "message", mid: "m1", sentAt: Date.now() })).json()).toMatchObject({ answered: true });
+    expect(db.dmLog.findFirst.mock.lastCall?.[0].where.commentId).toBe("dm:m1");
     expect(send.sendDirectMessage).not.toHaveBeenCalled();
   });
 });

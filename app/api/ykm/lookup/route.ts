@@ -2,6 +2,7 @@
 // Body is signed like the bridge (x-ykm-signature).
 //   { kind: "profile", userId, sentAt }            name and username
 //   { kind: "comment", commentId, sentAt }         did a campaign answer it?
+//   { kind: "message", mid, sentAt }               did a campaign answer this DM?
 //   { kind: "events", sinceMs, afterId?, sentAt }  stored DM and comment events (last 7 days at most)
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
@@ -16,6 +17,7 @@ const id = z.string().regex(/^\d+$/);
 const bodySchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("profile"), userId: id, sentAt: z.number() }),
   z.object({ kind: z.literal("comment"), commentId: id, sentAt: z.number() }),
+  z.object({ kind: z.literal("message"), mid: z.string().min(1).max(500), sentAt: z.number() }),
   z.object({ kind: z.literal("events"), sinceMs: z.number(), afterId: z.string().max(64).optional(), sentAt: z.number() }),
 ]);
 
@@ -33,6 +35,10 @@ export async function POST(request: NextRequest) {
   const b = parsed.data;
   if (b.kind === "comment") {
     return NextResponse.json({ success: true, answered: await commentAnswered(b.commentId) });
+  }
+  if (b.kind === "message") {
+    // The DM keyword trigger logs under "dm:<mid>" (lib/queue/dm-worker.ts).
+    return NextResponse.json({ success: true, answered: await commentAnswered(`dm:${b.mid}`) });
   }
   if (b.kind === "events") {
     const since = Math.max(b.sinceMs, Date.now() - WEEK_MS);
