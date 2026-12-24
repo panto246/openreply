@@ -101,6 +101,25 @@ describe("ykm inbox bridge", () => {
     expect(send.sendCommentReply).toHaveBeenCalledOnce();
   });
 
+  it("reads the thread with one person and says who wrote what", async () => {
+    vi.stubEnv("YKM_BRIDGE_SECRET", SECRET);
+    db.instagramAccount.findFirst.mockResolvedValue({ instagramId: IG });
+    const f = vi.fn()
+      .mockResolvedValueOnce({ ok: false, status: 400, url: "", json: async () => ({ error: { message: "x", code: 100 } }) })
+      .mockResolvedValue({ ok: true, json: async () => ({ data: [{ messages: { data: [
+        { id: "m2", created_time: "2026-12-01T10:00:00+0000", from: { id: IG }, message: "buyurun" },
+        { id: "m1", created_time: "2026-12-01T09:00:00+0000", from: { id: "1" }, message: "" },
+      ] } }] }) });
+    vi.stubGlobal("fetch", f);
+    const raw = JSON.stringify({ kind: "history", userId: "1", sentAt: Date.now() });
+    const r = await LOOKUP(new Request("https://x.test", { method: "POST", body: raw, headers: { "x-ykm-signature": bridgeSignature(raw, SECRET) } }) as never);
+    expect((await r.json()).messages).toEqual([
+      { mid: "m2", at: "2026-12-01T10:00:00+0000", mine: true, text: "buyurun", media: [] },
+      { mid: "m1", at: "2026-12-01T09:00:00+0000", mine: false, text: null, media: [] },
+    ]);
+    expect(f.mock.calls[1][0]).toContain("user_id=1");
+  });
+
   it("team mode sends only what a person wrote in the panel", async () => {
     vi.stubEnv("YKM_BRIDGE_SECRET", SECRET);
     vi.stubEnv("YKM_BRIDGE_SEND", "team");

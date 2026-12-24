@@ -300,6 +300,48 @@ export async function getMessagingProfile(accessToken: string, userId: string) {
   }
 }
 
+export interface ThreadMessage {
+  id: string;
+  created_time?: string;
+  message?: string;
+  from?: { id: string };
+  attachments?: {
+    data?: {
+      image_data?: { url?: string };
+      video_data?: { url?: string };
+      file_url?: string;
+      generic_template?: { title?: string };
+    }[];
+  };
+}
+
+/**
+ * YKM fork: the latest messages with one person, newest first. Meta gives the
+ * details of the 20 most recent ones only. Throws when Meta refuses.
+ */
+export async function getThreadWith(
+  accessToken: string,
+  igUserId: string,
+  userId: string
+): Promise<ThreadMessage[]> {
+  const read = async (fields: string) => {
+    const url = new URL(`${instagramGraphBase()}/${igUserId}/conversations`);
+    url.searchParams.set("platform", "instagram");
+    url.searchParams.set("user_id", userId);
+    url.searchParams.set("fields", `messages.limit(20){${fields}}`);
+    return handleResponse<{ data?: { messages?: { data?: ThreadMessage[] } }[] }>(
+      await fetch(url.toString(), {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        signal: AbortSignal.timeout(10_000),
+      })
+    );
+  };
+  const basic = "id,created_time,from,message";
+  // One unreadable attachment must not hide the whole thread.
+  const page = await read(`${basic},attachments`).catch(() => read(basic));
+  return (page.data ?? []).flatMap((c) => c.messages?.data ?? []);
+}
+
 /**
  * A tappable web_url button in a DM button template. Instagram's button
  * template supports up to 3 buttons; titles are capped at 20 chars by Meta.
