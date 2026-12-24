@@ -22,7 +22,9 @@ export const maxDuration = 60;
 
 const INSIGHTS_CONCURRENCY = 6;
 // A post published within the window is at most this many posts back.
-const MAX_MEDIA = 80;
+const MAX_MEDIA = 200;
+// Old reels keep bringing DMs and clicks, so the panel may look back a full year.
+const MAX_DAYS = 365;
 
 function authorized(request: NextRequest) {
   const expected = process.env.YKM_KPI_SECRET ?? "";
@@ -58,7 +60,7 @@ export async function GET(request: NextRequest) {
   }
 
   const params = request.nextUrl.searchParams;
-  const days = Math.min(Math.max(Number(params.get("days")) || 30, 1), 90);
+  const days = Math.min(Math.max(Number(params.get("days")) || 30, 1), MAX_DAYS);
   const onlyAccount = params.get("account")?.replace(/^@/, "").toLowerCase();
   const since = new Date(Date.now() - days * 86_400_000);
 
