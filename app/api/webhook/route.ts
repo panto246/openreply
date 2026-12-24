@@ -1,10 +1,11 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/client";
 import {
   parseCommentEvents,
   verifyWebhookSignature,
 } from "@/lib/meta/webhook";
 import { processInstagramWebhook } from "@/lib/queue/process-webhook";
+import { forwardToPanel, logInboxStats, type BridgePayload } from "@/lib/ykm/inbox-bridge";
 
 
 export async function GET(request: NextRequest) {
@@ -63,6 +64,11 @@ export async function POST(request: NextRequest) {
 
   try {
     await processInstagramWebhook({ payload: payload as Parameters<typeof parseCommentEvents>[0], provider: 'META' });
+    // YKM fork: runs after the response, never affects campaign processing.
+    after(async () => {
+      await forwardToPanel(payload as BridgePayload);
+      await logInboxStats();
+    });
     return NextResponse.json({ success: true });
   } catch {
     return NextResponse.json({ success: false, error: 'Webhook processing failed' }, { status: 500 });
